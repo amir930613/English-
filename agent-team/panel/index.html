@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Команда агентов</title>
+<style>
+  :root {
+    --bg: #f4f5f9; --panel: #ffffff; --ink: #161a2b; --muted: #6b7088; --line: #e3e5ee;
+    --main: #3b3f9e; --ok: #0f9d58; --warn: #c27c0e; --err: #d93025;
+    --radius: 14px; --shadow: 0 1px 2px rgba(20,24,50,.06), 0 4px 16px rgba(20,24,50,.06);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+  button, select, textarea, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+
+  .app { display: grid; grid-template-rows: auto auto 1fr auto; height: 100vh; max-width: 1280px; margin: 0 auto; padding: 0 20px; }
+  header { display: flex; align-items: center; gap: 12px; padding: 16px 0 8px; }
+  header h1 { font-size: 20px; margin: 0; letter-spacing: -.01em; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 99px; font-size: 13px; background: #eceef6; color: var(--muted); }
+  .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: #b3b7c8; }
+  .chip.busy { background: #fff4e0; color: var(--warn); } .chip.busy .dot { background: var(--warn); animation: pulse 1.2s infinite; }
+  .chip.ok { background: #e6f6ee; color: var(--ok); } .chip.ok .dot { background: var(--ok); }
+  .chip.err { background: #fde8e7; color: var(--err); } .chip.err .dot { background: var(--err); }
+  .spacer { flex: 1; }
+  .btn { border: 1px solid var(--line); background: var(--panel); border-radius: 10px; padding: 7px 14px; }
+  .btn:hover { border-color: #c9ccda; }
+  .btn.primary { background: var(--main); border-color: var(--main); color: #fff; }
+  .btn.primary:disabled { opacity: .5; cursor: default; }
+  .btn.danger { color: var(--err); }
+
+  .banner { margin: 4px 0 8px; padding: 10px 14px; border-radius: 10px; background: #fde8e7; color: #8a1c14; display: none; }
+  .banner.show { display: block; }
+
+  /* Схема команды */
+  .board { position: relative; background: var(--panel); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px 18px 20px; margin-bottom: 14px; }
+  .board svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+  .board path { fill: none; stroke: #d6d9e6; stroke-width: 2; }
+  .board path.active { stroke: var(--c); stroke-width: 2.5; stroke-dasharray: 7 6; animation: flow .7s linear infinite; }
+  .board path.done { stroke: var(--c); opacity: .45; }
+  .row { display: flex; justify-content: center; gap: 16px; position: relative; z-index: 1; flex-wrap: wrap; }
+  .row.subs { margin-top: 46px; }
+  .card { --c: var(--main); width: 300px; background: var(--panel); border: 1.5px solid var(--line); border-radius: var(--radius); padding: 12px 14px; text-align: left; transition: border-color .2s, box-shadow .2s, transform .2s; }
+  .card:hover { border-color: #c9ccda; }
+  .card.working { border-color: var(--c); box-shadow: 0 0 0 4px color-mix(in srgb, var(--c) 14%, transparent); }
+  .card.done { border-color: color-mix(in srgb, var(--c) 45%, var(--line)); }
+  .card.main { width: 360px; }
+  .card-top { display: flex; align-items: center; gap: 10px; }
+  .avatar { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; font-size: 20px; background: color-mix(in srgb, var(--c) 13%, white); flex: none; }
+  .card-name { font-weight: 650; line-height: 1.2; }
+  .card-role { color: var(--muted); font-size: 12.5px; line-height: 1.3; margin-top: 2px; }
+  .status { margin-left: auto; font-size: 12px; padding: 2px 8px; border-radius: 99px; background: #eef0f6; color: var(--muted); white-space: nowrap; }
+  .working .status { background: color-mix(in srgb, var(--c) 14%, white); color: var(--c); }
+  .done .status { background: #e6f6ee; color: var(--ok); }
+  .failed .status { background: #fde8e7; color: var(--err); }
+  .card-task { margin-top: 9px; font-size: 13px; min-height: 19px; color: var(--ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .card-act { margin-top: 4px; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 18px; }
+  .working .card-act::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--c); margin-right: 6px; animation: pulse 1.2s infinite; vertical-align: 1px; }
+
+  /* Лента и журнал */
+  .lower { display: grid; grid-template-columns: 1fr 330px; gap: 14px; min-height: 0; }
+  .pane { background: var(--panel); border-radius: var(--radius); box-shadow: var(--shadow); display: flex; flex-direction: column; min-height: 0; }
+  .pane h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0; padding: 12px 16px 8px; font-weight: 600; }
+  .scroll { overflow: auto; padding: 4px 16px 16px; flex: 1; }
+  .empty { color: var(--muted); padding: 22px 4px; }
+  .examples { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .examples button { border: 1px dashed #c9ccda; background: #fafbfe; border-radius: 10px; padding: 6px 10px; font-size: 13.5px; text-align: left; }
+  .msg { margin: 12px 0; }
+  .msg .who { font-size: 12.5px; color: var(--muted); margin-bottom: 3px; }
+  .msg .body { padding: 10px 14px; border-radius: 12px; background: #f6f7fb; overflow-wrap: anywhere; }
+  .msg.user .body { background: var(--main); color: #fff; margin-left: 15%; }
+  .msg.user .who { text-align: right; }
+  .msg.final .body { background: #fff; border: 1.5px solid color-mix(in srgb, var(--ok) 50%, var(--line)); }
+  .msg.err .body { background: #fde8e7; color: #8a1c14; }
+  .handoff { margin: 8px 0; font-size: 13.5px; display: flex; gap: 8px; align-items: baseline; color: var(--muted); }
+  .handoff b { color: var(--ink); font-weight: 600; }
+  .handoff .tag { --c: var(--main); color: var(--c); background: color-mix(in srgb, var(--c) 11%, white); border-radius: 6px; padding: 0 6px; white-space: nowrap; }
+  .body p { margin: 0 0 8px; } .body p:last-child { margin-bottom: 0; }
+  .body h3, .body h4 { margin: 10px 0 6px; font-size: 15px; }
+  .body ul, .body ol { margin: 4px 0 8px; padding-left: 22px; }
+  .body code { background: rgba(20,24,50,.07); padding: 1px 5px; border-radius: 5px; font-size: 13px; }
+  .body pre { background: #161a2b; color: #e8eaf4; padding: 10px 12px; border-radius: 9px; overflow: auto; font-size: 13px; }
+  .body pre code { background: none; padding: 0; }
+  .body table { border-collapse: collapse; margin: 6px 0; font-size: 13.5px; }
+  .body td, .body th { border: 1px solid var(--line); padding: 4px 8px; text-align: left; }
+  .body a { color: var(--main); }
+  .log-item { display: grid; grid-template-columns: 48px 1fr; gap: 6px; font-size: 13px; padding: 5px 0; border-bottom: 1px solid #f0f1f6; }
+  .log-item time { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .log-item .who { --c: var(--main); color: var(--c); font-weight: 600; }
+
+  /* Поле ввода */
+  .composer { padding: 12px 0 16px; }
+  .box { background: var(--panel); border-radius: var(--radius); box-shadow: var(--shadow); padding: 10px; border: 1.5px solid transparent; }
+  .box:focus-within { border-color: color-mix(in srgb, var(--main) 40%, white); }
+  textarea { width: 100%; border: 0; outline: 0; resize: none; min-height: 52px; max-height: 200px; padding: 4px 6px; background: transparent; }
+  .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13.5px; color: var(--muted); }
+  .controls select { border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; background: #fff; }
+  .controls label { display: inline-flex; align-items: center; gap: 6px; }
+  .hint { font-size: 12.5px; color: var(--muted); margin-top: 6px; padding-left: 4px; }
+
+  /* Карточка подробностей */
+  .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 100vw); background: var(--panel); box-shadow: -8px 0 30px rgba(20,24,50,.15); transform: translateX(105%); transition: transform .25s; z-index: 10; display: flex; flex-direction: column; }
+  .drawer.open { transform: none; }
+  .drawer-head { display: flex; align-items: center; gap: 10px; padding: 16px; border-bottom: 1px solid var(--line); }
+  .drawer-body { overflow: auto; padding: 14px 16px 30px; }
+  .meta { font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+  .task { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; }
+  .task-title { font-weight: 600; display: flex; gap: 8px; align-items: baseline; }
+  .task details { margin-top: 6px; font-size: 13.5px; }
+  .task summary { cursor: pointer; color: var(--muted); }
+  .task .acts { font-size: 12.5px; color: var(--muted); margin: 6px 0 0; padding-left: 18px; }
+
+  @keyframes pulse { 50% { opacity: .35; } }
+  @keyframes flow { to { stroke-dashoffset: -13; } }
+  @media (max-width: 900px) {
+    .app { height: auto; min-height: 100vh; }
+    .lower { grid-template-columns: 1fr; }
+    .pane { max-height: 60vh; }
+    .card, .card.main { width: 100%; max-width: 360px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>Команда агентов</h1>
+    <span class="chip" id="statusChip"><span class="dot"></span><span id="statusText">Готова к работе</span></span>
+    <span class="spacer"></span>
+    <button class="btn" id="newChat" title="Начать с чистого листа: главный агент забудет предыдущий разговор">Новый разговор</button>
+  </header>
+  <div class="banner" id="banner"></div>
+
+  <section class="board" id="board" aria-label="Схема команды">
+    <svg id="links"></svg>
+    <div class="row"><div id="mainSlot"></div></div>
+    <div class="row subs" id="subs"></div>
+  </section>
+
+  <div class="lower">
+    <section class="pane">
+      <h2>Разговор</h2>
+      <div class="scroll" id="feed"></div>
+    </section>
+    <section class="pane">
+      <h2>Журнал действий</h2>
+      <div class="scroll" id="log"><div class="empty">Здесь появится, кто что делает.</div></div>
+    </section>
+  </div>
+
+  <div class="composer">
+    <div class="box">
+      <textarea id="input" placeholder="Напишите указание главному агенту… (Enter — отправить, Shift+Enter — новая строка)"></textarea>
+      <div class="controls">
+        <label>Модель главного
+          <select id="model">
+            <option value="">по умолчанию</option>
+            <option value="opus">Opus (сильнее)</option>
+            <option value="sonnet">Sonnet (баланс)</option>
+            <option value="haiku">Haiku (экономно)</option>
+          </select>
+        </label>
+        <label title="Разрешить исполнителю запускать команды в терминале: нужно для скриптов и расчётов">
+          <input type="checkbox" id="bash"> Разрешить терминал
+        </label>
+        <span class="spacer"></span>
+        <button class="btn danger" id="stop" hidden>Стоп</button>
+        <button class="btn primary" id="send">Отправить</button>
+      </div>
+    </div>
+    <div class="hint" id="hint">Работает через вашу подписку Claude (Claude Code на этом компьютере). Готовые файлы попадают в папку <code>rezultaty</code>.</div>
+  </div>
+</div>
+
+<aside class="drawer" id="drawer" aria-hidden="true">
+  <div class="drawer-head">
+    <div class="avatar" id="dAvatar"></div>
+    <div><div class="card-name" id="dName"></div><div class="card-role" id="dRole"></div></div>
+    <span class="spacer"></span>
+    <button class="btn" id="dClose">Закрыть</button>
+  </div>
+  <div class="drawer-body" id="dBody"></div>
+</aside>
+
+<script>
+// ---------- Оформление агентов ----------
+const LOOK = {
+  main:      { label: 'Главный агент', role: 'Принимает указание, раздаёт задачи, проверяет и сдаёт итог', icon: '🧭', color: '#3b3f9e' },
+  researcher:{ label: 'Исследователь', role: 'Факты, тренды, источники из интернета', icon: '🔎', color: '#1f6feb' },
+  content:   { label: 'Контент · YouTube · SMM', role: 'Сценарии, посты, заголовки, контент-планы', icon: '🎬', color: '#c2185b' },
+  executor:  { label: 'Исполнитель', role: 'Файлы, таблицы, документы, код, расчёты', icon: '🛠️', color: '#0b8a5f' },
+  'general-purpose': { label: 'Универсальный', role: 'Встроенный агент Claude Code', icon: '🤖', color: '#7a5af8' },
+  Explore:   { label: 'Разведчик', role: 'Встроенный агент поиска по файлам', icon: '🗺️', color: '#b26a00' },
+};
+const FALLBACK_COLORS = ['#7a5af8', '#b26a00', '#00838f', '#6d4c41', '#5c6bc0'];
+const STATUS_TEXT = { idle: 'ожидает', working: 'работает', done: 'готово', failed: 'ошибка', thinking: 'думает', waiting: 'ждёт команду' };
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const state = {
+  agents: {},          // name -> {name, label, role, icon, color, description, model, tools}
+  order: [],
+  tasks: {},           // tool_use_id -> {id, agent, description, prompt, status, result, acts: [], lastAct}
+  taskIdToUse: {},     // task_id -> tool_use_id
+  mainStatus: 'idle',
+  mainAct: '',
+  busy: false,
+  sessionId: localStorage.getItem('team.sessionId') || '',
+  feed: JSON.parse(localStorage.getItem('team.feed') || '[]'),
+  openAgent: null,
+  runStart: 0,
+};
+
+function lookFor(name, i = 0) {
+  const l = LOOK[name] || {};
+  return { label: l.label || name, role: l.role || '', icon: l.icon || '🤖', color: l.color || FALLBACK_COLORS[i % FALLBACK_COLORS.length] };
+}
+
+function ensureAgent(name, extra = {}) {
+  if (!state.agents[name]) {
+    state.agents[name] = { name, ...lookFor(name, state.order.length), description: '', model: '', tools: '', ...extra };
+    state.order.push(name);
+    renderBoard();
+  }
+  return state.agents[name];
+}
+
+// ---------- Мини-markdown (безопасный: всё экранируется) ----------
+function inline(s) {
+  return s
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+    .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+}
+function md(src) {
+  const lines = esc(src).split('\n');
+  let html = '', i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (/^```/.test(line)) {
+      const buf = []; i++;
+      while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]);
+      i++; html += `<pre><code>${buf.join('\n')}</code></pre>`; continue;
+    }
+    if (/^\s*\|.*\|\s*$/.test(line) && i + 1 < lines.length && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1])) {
+      const cells = (l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => inline(c.trim()));
+      html += '<table><tr>' + cells(line).map((c) => `<th>${c}</th>`).join('') + '</tr>';
+      i += 2;
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) html += '<tr>' + cells(lines[i++]).map((c) => `<td>${c}</td>`).join('') + '</tr>';
+      html += '</table>'; continue;
+    }
+    let m;
+    if ((m = line.match(/^#{1,6}\s+(.*)/))) { html += `<h3>${inline(m[1])}</h3>`; i++; continue; }
+    if (/^\s*[-*]\s+/.test(line)) {
+      html += '<ul>';
+      while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) html += `<li>${inline(lines[i++].replace(/^\s*[-*]\s+/, ''))}</li>`;
+      html += '</ul>'; continue;
+    }
+    if (/^\s*\d+[.)]\s+/.test(line)) {
+      html += '<ol>';
+      while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) html += `<li>${inline(lines[i++].replace(/^\s*\d+[.)]\s+/, ''))}</li>`;
+      html += '</ol>'; continue;
+    }
+    if (!line.trim()) { i++; continue; }
+    const buf = [];
+    while (i < lines.length && lines[i].trim() && !/^(```|#{1,6}\s|\s*[-*]\s|\s*\d+[.)]\s|\s*\|)/.test(lines[i])) buf.push(inline(lines[i++]));
+    if (buf.length) html += `<p>${buf.join('<br>')}</p>`; else { html += `<p>${inline(line)}</p>`; i++; }
+  }
+  return html;
+}
+
+// ---------- Отрисовка схемы ----------
+function agentStatus(name) {
+  const ts = Object.values(state.tasks).filter((t) => t.agent === name);
+  if (ts.some((t) => t.status === 'working')) return 'working';
+  if (ts.some((t) => t.status === 'failed')) return 'failed';
+  if (ts.length) return 'done';
+  return 'idle';
+}
+function lastTask(name) {
+  const ts = Object.values(state.tasks).filter((t) => t.agent === name);
+  return ts.find((t) => t.status === 'working') || ts[ts.length - 1];
+}
+
+function cardHTML(name, isMain) {
+  const a = isMain ? { ...lookFor('main') } : state.agents[name];
+  const st = isMain ? state.mainStatus : agentStatus(name);
+  const cls = isMain ? (st === 'idle' ? '' : st === 'done' ? 'done' : st === 'failed' ? 'failed' : 'working') : st;
+  let task = '', act = '';
+  if (isMain) {
+    task = state.busy ? (state.mainAct || 'Разбирает указание…') : (state.feed.length ? 'Ждёт следующего указания' : 'Дайте указание внизу страницы');
+    const active = Object.values(state.tasks).filter((t) => t.status === 'working').length;
+    act = active ? `В работе у команды: ${active}` : '';
+  } else {
+    const t = lastTask(name);
+    task = t ? t.description : 'Ждёт поручений';
+    act = t ? (t.status === 'working' ? (t.lastAct || 'приступает к задаче') : t.status === 'failed' ? 'задача не выполнена' : 'сдал результат главному') : '';
+  }
+  const count = isMain ? '' : Object.values(state.tasks).filter((t) => t.agent === name).length;
+  return `<button class="card ${isMain ? 'main' : ''} ${cls}" style="--c:${a.color}" data-agent="${esc(isMain ? 'main' : name)}">
+    <div class="card-top"><div class="avatar">${a.icon}</div>
+      <div><div class="card-name">${esc(a.label)}</div><div class="card-role">${esc(isMain ? a.role : (count ? `Задач в этом разговоре: ${count}` : a.role))}</div></div>
+      <span class="status">${STATUS_TEXT[st] || st}</span></div>
+    <div class="card-task">${esc(task)}</div>
+    <div class="card-act">${esc(act)}</div>
+  </button>`;
+}
+
+function renderBoard() {
+  $('mainSlot').innerHTML = cardHTML('main', true);
+  $('subs').innerHTML = state.order.map((n) => cardHTML(n, false)).join('');
+  drawLinks();
+  if (state.openAgent) renderDrawer(state.openAgent);
+}
+
+function drawLinks() {
+  const board = $('board').getBoundingClientRect();
+  const main = $('mainSlot').firstElementChild;
+  if (!main) return;
+  const m = main.getBoundingClientRect();
+  const x0 = m.left + m.width / 2 - board.left, y0 = m.bottom - board.top;
+  let paths = '';
+  for (const el of $('subs').children) {
+    const r = el.getBoundingClientRect();
+    const x1 = r.left + r.width / 2 - board.left, y1 = r.top - board.top;
+    const name = el.dataset.agent, st = agentStatus(name);
+    const cls = st === 'working' ? 'active' : st === 'done' ? 'done' : '';
+    const ym = (y0 + y1) / 2;
+    paths += `<path class="${cls}" style="--c:${state.agents[name].color}" d="M${x0},${y0} C${x0},${ym} ${x1},${ym} ${x1},${y1}"/>`;
+  }
+  $('links').innerHTML = paths;
+}
+
+// ---------- Лента и журнал ----------
+function saveFeed() {
+  localStorage.setItem('team.feed', JSON.stringify(state.feed.slice(-200)));
+}
+function addFeed(item) { state.feed.push(item); saveFeed(); renderFeedItem(item, true); }
+
+function renderFeedItem(item, scroll) {
+  const feed = $('feed');
+  feed.querySelector('.empty')?.remove();
+  const div = document.createElement('div');
+  if (item.kind === 'handoff') {
+    const a = state.agents[item.agent] || lookFor(item.agent);
+    div.className = 'handoff';
+    div.innerHTML = `<span>🧭 →</span><span class="tag" style="--c:${a.color}">${a.icon} ${esc(a.label)}</span><b>${esc(item.text)}</b>`;
+  } else if (item.kind === 'back') {
+    const a = state.agents[item.agent] || lookFor(item.agent);
+    div.className = 'handoff';
+    div.innerHTML = `<span class="tag" style="--c:${a.color}">${a.icon} ${esc(a.label)}</span><span>${item.ok ? '✓ сдал результат' : '✗ не справился'}: ${esc(item.text)}</span>`;
+  } else {
+    const who = { user: 'Вы', main: '🧭 Главный агент', final: '🧭 Главный агент · итог', err: 'Ошибка' }[item.kind] || '';
+    div.className = `msg ${item.kind}`;
+    div.innerHTML = `<div class="who">${who}${item.meta ? ' · ' + esc(item.meta) : ''}</div><div class="body">${item.kind === 'user' ? esc(item.text).replace(/\n/g, '<br>') : md(item.text)}</div>`;
+  }
+  feed.appendChild(div);
+  if (scroll) feed.scrollTop = feed.scrollHeight;
+}
+
+function renderFeed() {
+  const feed = $('feed');
+  feed.innerHTML = '';
+  if (!state.feed.length) {
+    const ex = [
+      'Найди 5 трендовых тем для YouTube про изучение английского в 2026 году и напиши сценарий 60-секундного Shorts по лучшей из них. Готово, когда у каждой темы есть источник.',
+      'Сделай контент-план на неделю для Telegram-канала об английском языке и сохрани его таблицей CSV в rezultaty.',
+      'Исследуй 3 конкурентов в нише «английский для эмигрантов» и составь сравнительную таблицу: формат, цены, что можно перенять.',
+    ];
+    feed.innerHTML = `<div class="empty">Напишите указание главному агенту. Он сам решит, кому из команды что поручить, и вернётся с итогом.
+      <div class="examples">${ex.map((e) => `<button data-ex="${esc(e)}">${esc(e)}</button>`).join('')}</div></div>`;
+    return;
+  }
+  state.feed.forEach((it) => renderFeedItem(it, false));
+  feed.scrollTop = feed.scrollHeight;
+}
+
+function logLine(agent, text) {
+  const log = $('log');
+  log.querySelector('.empty')?.remove();
+  const a = agent === 'main' ? lookFor('main') : (state.agents[agent] || lookFor(agent));
+  const t = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  const div = document.createElement('div');
+  div.className = 'log-item';
+  div.innerHTML = `<time>${t}</time><div><span class="who" style="--c:${a.color}">${a.icon} ${esc(a.label)}</span> ${esc(text)}</div>`;
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+}
+
+// ---------- Понятные подписи действий ----------
+function base(p) { return String(p || '').split(/[\\/]/).pop(); }
+function host(u) { try { return new URL(u).hostname; } catch { return u; } }
+function describeTool(name, input = {}) {
+  switch (name) {
+    case 'WebSearch': return `ищет в интернете: «${input.query || ''}»`;
+    case 'WebFetch': return `читает страницу ${host(input.url)}`;
+    case 'Read': return `читает файл ${base(input.file_path)}`;
+    case 'Write': return `создаёт файл ${base(input.file_path)}`;
+    case 'Edit': case 'MultiEdit': return `правит файл ${base(input.file_path)}`;
+    case 'Glob': case 'Grep': return 'ищет по файлам';
+    case 'Bash': return `выполняет команду: ${input.description || String(input.command || '').slice(0, 80)}`;
+    case 'Skill': return `использует навык ${input.skill || ''}`;
+    case 'TodoWrite': case 'TaskCreate': case 'TaskUpdate': return 'обновляет план работы';
+    default: return `использует ${name}`;
+  }
+}
+// Служебные ответы о запуске/продолжении фонового агента — это не результат его работы.
+function isLaunchNotice(txt) {
+  const t = String(txt || '').trim();
+  if (/^Async agent launched/i.test(t)) return true;
+  if (t.startsWith('{')) {
+    try { const j = JSON.parse(t); return !!(j.resumedAgentId || /launch|resum|started/i.test(j.message || '')); } catch {}
+  }
+  return false;
+}
+function textOf(content) {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) return content.map((c) => (c.type === 'text' ? c.text : '')).join('\n');
+  return '';
+}
+
+// ---------- Обработка событий Claude Code ----------
+function startTask(id, agent, description, prompt) {
+  if (state.tasks[id]) return state.tasks[id];
+  ensureAgent(agent);
+  const t = { id, agent, description: description || 'задача', prompt: prompt || '', status: 'working', result: '', acts: [], lastAct: '' };
+  state.tasks[id] = t;
+  addFeed({ kind: 'handoff', agent, text: t.description });
+  logLine('main', `поручил задачу → ${state.agents[agent].label}: ${t.description}`);
+  state.mainAct = `Ждёт результат от: ${state.agents[agent].label}`;
+  return t;
+}
+function finishTask(id, ok, result) {
+  const t = state.tasks[id];
+  if (!t || t.status !== 'working') return;
+  t.status = ok ? 'done' : 'failed';
+  if (result) t.result = result;
+  addFeed({ kind: 'back', agent: t.agent, ok, text: t.description });
+  logLine(t.agent, ok ? 'сдал результат' : 'не справился с задачей');
+  state.mainAct = Object.values(state.tasks).some((x) => x.status === 'working') ? state.mainAct : 'Проверяет результаты команды';
+}
+
+function onEvent(e) {
+  if (e.type === 'panel') {
+    if (e.event === 'error') addFeed({ kind: 'err', text: e.text });
+    if (e.event === 'end') endRun(e);
+    return;
+  }
+  if (e.type === 'system' && e.subtype === 'init' && e.session_id) {
+    state.sessionId = e.session_id; localStorage.setItem('team.sessionId', e.session_id);
+    return;
+  }
+  if (e.type === 'system' && e.subtype === 'task_started' && e.tool_use_id) {
+    if (e.task_id) state.taskIdToUse[e.task_id] = e.tool_use_id;
+    if (e.subagent_type) startTask(e.tool_use_id, e.subagent_type, e.description, e.prompt);
+  }
+  if (e.type === 'system' && e.subtype === 'task_notification' && e.tool_use_id) {
+    let id = e.tool_use_id;
+    const known = state.tasks[id];
+    if (!known || known.status !== 'working') {
+      // Агента могли продолжить новым поручением: тогда итог относится к его последней активной задаче.
+      const agent = known?.agent || e.subagent_type;
+      const open = Object.values(state.tasks).filter((t) => t.status === 'working' && (!agent || t.agent === agent));
+      if (open.length) id = open[open.length - 1].id;
+    }
+    finishTask(id, e.status === 'completed', e.summary);
+  }
+  if (e.type === 'system' && e.subtype === 'task_updated' && e.patch?.status) {
+    const id = state.taskIdToUse[e.task_id];
+    if (id && ['failed', 'killed'].includes(e.patch.status)) finishTask(id, false, '');
+  }
+  if (e.type === 'assistant' && e.message?.content) {
+    const parent = e.parent_tool_use_id;
+    for (const c of e.message.content) {
+      if (parent) {
+        const t = state.tasks[parent];
+        if (!t) continue;
+        if (c.type === 'tool_use') {
+          const d = describeTool(c.name, c.input);
+          t.lastAct = d; t.acts.push(d); logLine(t.agent, d);
+        } else if (c.type === 'text' && c.text.trim()) {
+          t.lastAct = 'пишет ответ…';
+          t.draft = c.text;
+        }
+        continue;
+      }
+      if (c.type === 'tool_use' && (c.name === 'Agent' || c.name === 'Task')) {
+        const inp = c.input || {};
+        startTask(c.id, inp.subagent_type || 'general-purpose', inp.description, inp.prompt);
+      } else if (c.type === 'tool_use') {
+        const d = describeTool(c.name, c.input);
+        state.mainAct = d[0].toUpperCase() + d.slice(1);
+        logLine('main', d);
+      } else if (c.type === 'text' && c.text.trim()) {
+        addFeed({ kind: 'main', text: c.text.trim() });
+      }
+    }
+  }
+  if (e.type === 'user' && Array.isArray(e.message?.content) && !e.parent_tool_use_id) {
+    for (const c of e.message.content) {
+      if (c.type !== 'tool_result' || !state.tasks[c.tool_use_id]) continue;
+      const txt = textOf(c.content);
+      if (isLaunchNotice(txt)) continue; // фоновый запуск или продолжение: итог придёт отдельным событием
+      finishTask(c.tool_use_id, !c.is_error, txt || state.tasks[c.tool_use_id].draft);
+    }
+  }
+  if (e.type === 'result') {
+    // Пока субагенты работают в фоне, промежуточных «result» может быть несколько: итог помечаем в endRun.
+    state.lastResult = e;
+    if (e.is_error) addFeed({ kind: 'err', text: e.result || 'Claude Code завершился с ошибкой' });
+  }
+  renderBoard();
+}
+
+// ---------- Запуск и остановка ----------
+function setBusy(b) {
+  state.busy = b;
+  $('send').disabled = b;
+  $('stop').hidden = !b;
+  const chip = $('statusChip');
+  chip.className = 'chip ' + (b ? 'busy' : '');
+  $('statusText').textContent = b ? 'Команда работает…' : 'Готова к работе';
+}
+
+async function send(text) {
+  const prompt = (text ?? $('input').value).trim();
+  if (!prompt || state.busy) return;
+  $('input').value = '';
+  autoGrow();
+  // Новое указание: прошлые задачи сворачиваем, карточки — в исходное состояние.
+  state.tasks = {}; state.taskIdToUse = {}; state.mainStatus = 'thinking'; state.mainAct = 'Разбирает указание…';
+  state.runStart = Date.now();
+  addFeed({ kind: 'user', text: prompt });
+  logLine('main', 'получил указание');
+  setBusy(true);
+  renderBoard();
+  try {
+    const res = await fetch('/api/run', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt, sessionId: state.sessionId, model: $('model').value, allowBash: $('bash').checked }),
+    });
+    if (!res.ok || !res.body) {
+      const err = await res.json().catch(() => ({}));
+      addFeed({ kind: 'err', text: err.error || `Ошибка сервера: ${res.status}` });
+      return endRun({ code: 1 });
+    }
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 1);
+        if (line.trim()) { try { onEvent(JSON.parse(line)); } catch (err) { console.warn(err, line); } }
+      }
+    }
+  } catch (err) {
+    addFeed({ kind: 'err', text: 'Связь с панелью прервалась: ' + err.message + '. Проверьте, что окно с сервером не закрыто.' });
+  }
+  if (state.busy) endRun({ code: null });
+}
+
+function endRun(e) {
+  if (!state.busy) return;
+  for (const t of Object.values(state.tasks)) if (t.status === 'working') { t.status = 'failed'; t.lastAct = 'остановлено'; }
+  const ok = e.code === 0 && !state.lastResult?.is_error;
+  const finalText = ok ? String(state.lastResult?.result || '').trim() : '';
+  if (finalText) {
+    // Последнее сообщение главного уже показано в ленте — помечаем его как итог, а не дублируем.
+    const last = state.feed[state.feed.length - 1];
+    if (last && last.kind === 'main' && last.text === finalText) { last.kind = 'final'; saveFeed(); renderFeed(); }
+    else addFeed({ kind: 'final', text: finalText });
+  }
+  state.mainStatus = ok ? 'done' : (e.code === null ? 'idle' : 'failed');
+  state.mainAct = '';
+  if (!ok && e.stderr) addFeed({ kind: 'err', text: friendlyError(e.stderr) });
+  if (e.signal) addFeed({ kind: 'err', text: 'Задача остановлена.' });
+  const sec = Math.round((Date.now() - state.runStart) / 1000);
+  logLine('main', ok ? `сдал итог (${sec} с)` : 'работа завершилась с ошибкой');
+  state.lastResult = null;
+  setBusy(false);
+  const chip = $('statusChip');
+  chip.className = 'chip ' + (ok ? 'ok' : 'err');
+  $('statusText').textContent = ok ? 'Готово' : 'Есть ошибка';
+  renderBoard();
+}
+
+function friendlyError(s) {
+  if (/log ?in|login|authenticat|not logged|\/login/i.test(s)) return 'Claude Code не авторизован. Откройте терминал, выполните команду `claude`, затем `/login` и войдите своим аккаунтом с подпиской.\n\n```\n' + s.slice(-600) + '\n```';
+  if (/session.*not found|No conversation found/i.test(s)) {
+    state.sessionId = ''; localStorage.removeItem('team.sessionId');
+    return 'Прошлый разговор не найден, поэтому следующее указание начнёт новый. Отправьте его ещё раз.';
+  }
+  return 'Сообщение Claude Code:\n\n```\n' + s.slice(-1200) + '\n```';
+}
+
+// ---------- Карточка агента ----------
+function renderDrawer(name) {
+  const isMain = name === 'main';
+  const a = isMain ? lookFor('main') : state.agents[name];
+  $('dAvatar').textContent = a.icon;
+  $('dAvatar').style.background = `color-mix(in srgb, ${a.color} 13%, white)`;
+  $('dName').textContent = a.label;
+  $('dRole').textContent = isMain ? 'Инструкции: файл CLAUDE.md' : `Инструкции: .claude/agents/${name}.md`;
+  let html = '';
+  if (isMain) {
+    html += `<div class="meta">${esc(a.role)}.<br>Чтобы изменить его поведение, отредактируйте <code>CLAUDE.md</code> в папке команды.</div>`;
+    const all = Object.values(state.tasks);
+    html += all.length ? '<h3>Поручения в текущей задаче</h3>' + all.map((t) => `<div class="task"><div class="task-title">${(state.agents[t.agent] || lookFor(t.agent)).icon} ${esc(t.description)}</div><div class="meta" style="margin:4px 0 0">${esc((state.agents[t.agent] || lookFor(t.agent)).label)} · ${STATUS_TEXT[t.status] || t.status}</div></div>`).join('') : '<div class="empty">Поручений пока нет.</div>';
+  } else {
+    html += `<div class="meta">${esc(a.description || a.role)}<br>Модель: ${esc(a.model || 'inherit')} · Инструменты: ${esc(a.tools || 'все')}</div>`;
+    const ts = Object.values(state.tasks).filter((t) => t.agent === name);
+    if (!ts.length) html += '<div class="empty">В текущей задаче этому агенту ничего не поручали.</div>';
+    for (const t of ts.slice().reverse()) {
+      html += `<div class="task"><div class="task-title"><span>${esc(t.description)}</span><span class="status">${STATUS_TEXT[t.status]}</span></div>
+        ${t.prompt ? `<details><summary>Что поручил главный агент</summary><div class="body">${md(t.prompt)}</div></details>` : ''}
+        ${t.acts.length ? `<details ${t.status === 'working' ? 'open' : ''}><summary>Действия (${t.acts.length})</summary><ul class="acts">${t.acts.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
+        ${t.result ? `<details open><summary>Результат</summary><div class="body">${md(t.result)}</div></details>` : ''}
+      </div>`;
+    }
+  }
+  $('dBody').innerHTML = html;
+}
+function openDrawer(name) {
+  state.openAgent = name; renderDrawer(name);
+  $('drawer').classList.add('open'); $('drawer').setAttribute('aria-hidden', 'false');
+}
+function closeDrawer() {
+  state.openAgent = null; $('drawer').classList.remove('open'); $('drawer').setAttribute('aria-hidden', 'true');
+}
+
+// ---------- Интерфейс ----------
+function autoGrow() { const t = $('input'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 200) + 'px'; }
+$('input').addEventListener('input', autoGrow);
+$('input').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+$('send').addEventListener('click', () => send());
+$('stop').addEventListener('click', () => fetch('/api/stop', { method: 'POST' }));
+$('newChat').addEventListener('click', () => {
+  if (state.busy) return;
+  state.sessionId = ''; state.feed = []; state.tasks = {}; state.mainStatus = 'idle';
+  localStorage.removeItem('team.sessionId'); saveFeed();
+  $('log').innerHTML = '<div class="empty">Здесь появится, кто что делает.</div>';
+  $('statusChip').className = 'chip'; $('statusText').textContent = 'Готова к работе';
+  renderFeed(); renderBoard();
+});
+$('feed').addEventListener('click', (e) => { const b = e.target.closest('[data-ex]'); if (b) { $('input').value = b.dataset.ex; autoGrow(); $('input').focus(); } });
+$('board').addEventListener('click', (e) => { const c = e.target.closest('.card'); if (c) openDrawer(c.dataset.agent); });
+$('dClose').addEventListener('click', closeDrawer);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
+window.addEventListener('resize', drawLinks);
+['model', 'bash'].forEach((id) => {
+  const el = $(id), key = 'team.' + id;
+  const saved = localStorage.getItem(key);
+  if (saved !== null) el.type === 'checkbox' ? (el.checked = saved === '1') : (el.value = saved);
+  el.addEventListener('change', () => localStorage.setItem(key, el.type === 'checkbox' ? (el.checked ? '1' : '0') : el.value));
+});
+
+async function init() {
+  renderFeed();
+  try {
+    const team = await (await fetch('/api/team')).json();
+    for (const a of team.agents) ensureAgent(a.name, { description: a.description, model: a.model, tools: a.tools });
+    if (team.busy) { $('banner').textContent = 'Команда ещё выполняет предыдущую задачу (вкладку закрыли во время работы). Подождите или перезапустите панель.'; $('banner').classList.add('show'); }
+  } catch {
+    $('banner').textContent = 'Нет связи с сервером панели. Запустите его: node panel/server.js'; $('banner').classList.add('show');
+  }
+  renderBoard();
+  fetch('/api/health').then((r) => r.json()).then((h) => {
+    if (!h.ok) { $('banner').textContent = h.error; $('banner').classList.add('show'); }
+    else $('hint').innerHTML = `Работает через вашу подписку Claude (${esc(h.version)}). Готовые файлы попадают в папку <code>rezultaty</code>.`;
+  }).catch(() => {});
+}
+init();
+</script>
+</body>
+</html>
